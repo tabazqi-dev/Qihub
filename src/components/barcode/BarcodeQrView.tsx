@@ -16,12 +16,15 @@ import {
   FileCode,
   ScanLine,
   RefreshCw,
-  Trash2
+  Trash2,
+  Eye,
+  X
 } from 'lucide-react';
 
 export const BarcodeQrView: React.FC = () => {
   const { showToast, savedBarcodes, addSavedBarcode, deleteSavedBarcode } = useApp();
   const [activeTab, setActiveTab] = useState<'qr' | 'barcode' | 'scanner' | 'history'>('qr');
+  const [previewItem, setPreviewItem] = useState<{ title: string; text: string; dataUrl?: string; type: string } | null>(null);
 
   const [qrTitle, setQrTitle] = useState('');
   const [bcTitle, setBcTitle] = useState('');
@@ -834,6 +837,14 @@ export const BarcodeQrView: React.FC = () => {
                         <div className="inline-flex items-center justify-end gap-1.5">
                           <button
                             type="button"
+                            onClick={() => setPreviewItem(item)}
+                            className="p-1.5 rounded-lg text-neutral-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                            title="Preview Fullscreen / Perbesar"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => {
                               const ext = item.dataUrl?.startsWith('data:image/svg') ? 'svg' : 'png';
                               const a = document.createElement('a');
@@ -863,6 +874,77 @@ export const BarcodeQrView: React.FC = () => {
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Preview Fullscreen Modal */}
+      {previewItem && (
+        <div 
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-neutral-950/80 backdrop-blur-sm animate-in fade-in"
+          onClick={() => setPreviewItem(null)}
+        >
+          <div 
+            className="w-full max-w-lg bg-white dark:bg-neutral-900 rounded-3xl border border-neutral-200 dark:border-neutral-800 shadow-2xl p-6 sm:p-8 text-center space-y-6 relative animate-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setPreviewItem(null)}
+              className="absolute top-5 right-5 p-2 rounded-xl text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer transition-colors"
+              title="Tutup"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="space-y-1.5 pr-8 text-left">
+              <span className="inline-block text-[10px] font-bold uppercase font-mono px-2.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
+                {previewItem.type.toUpperCase()} • PREVIEW FULLSCREEN
+              </span>
+              <h3 className="text-base sm:text-lg font-bold text-neutral-900 dark:text-neutral-100">
+                {previewItem.title}
+              </h3>
+              <p className="text-xs font-mono text-neutral-500 dark:text-neutral-400 break-all select-all bg-neutral-50 dark:bg-neutral-800/60 p-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700/60">
+                {previewItem.text}
+              </p>
+            </div>
+
+            <div className="p-8 bg-white rounded-2xl border border-neutral-200 dark:border-neutral-700 flex items-center justify-center max-w-sm mx-auto shadow-inner">
+              {previewItem.dataUrl ? (
+                <img 
+                  src={previewItem.dataUrl} 
+                  alt={previewItem.title} 
+                  className="w-full h-auto max-h-[340px] object-contain" 
+                />
+              ) : (
+                <QrCode className="w-24 h-24 text-neutral-400" />
+              )}
+            </div>
+
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const ext = previewItem.dataUrl?.startsWith('data:image/svg') ? 'svg' : 'png';
+                  const a = document.createElement('a');
+                  a.href = previewItem.dataUrl || '';
+                  a.download = `${previewItem.type}_preview_${Date.now()}.${ext}`;
+                  a.click();
+                  showToast('Kode berhasil diunduh', 'success');
+                }}
+                className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-sm transition-colors"
+              >
+                <Download className="w-4 h-4" />
+                <span>Unduh Gambar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewItem(null)}
+                className="px-5 py-2.5 rounded-xl border border-neutral-300 dark:border-neutral-700 text-xs font-semibold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer transition-colors"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
