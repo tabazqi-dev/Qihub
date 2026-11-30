@@ -3,6 +3,7 @@ import { jsPDF } from 'jspdf';
 import { useApp } from '../../context/AppContext';
 import { compressImageDataUrl } from '../../utils/imageCompress';
 import { getDebtLineItems } from '../../utils/debtItems';
+import { compareTransactionsNewestFirst } from '../../utils/transactionSort';
 import {
   normalizeCutoffDay,
   getLocalTodayYmd,
@@ -578,9 +579,9 @@ export const FinanceTrackerView: React.FC = () => {
     );
   }, [selectedMonth, cutoffDay, closedPeriods]);
 
-  // Filtered transactions for main table (sorted newest date first)
+  // Filtered transactions for main table (sorted newest date & newest entry first)
   const filteredTransactions = [...transactions]
-    .sort((a, b) => b.date.localeCompare(a.date))
+    .sort(compareTransactionsNewestFirst)
     .filter(t => {
       if (!showVoidedTx && (t.isVoided || isContraVoidTransaction(t))) return false;
       if (typeFilter !== 'all' && t.type !== typeFilter) return false;

@@ -176,6 +176,7 @@ export const qhubTransactions = pgTable('qhub_transactions', {
   isVoided: boolean('is_voided').default(false),
   voidedAt: text('voided_at'),
   voidReason: text('void_reason'),
+  clientCreatedAt: text('client_created_at'),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (t) => [primaryKey({ columns: [t.userId, t.id] })]);
 

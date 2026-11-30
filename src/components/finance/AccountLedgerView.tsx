@@ -33,6 +33,7 @@ import {
   isContraVoidTransaction,
   formatVoidReason
 } from '../../utils/accounting';
+import { compareTransactionsOldestFirst } from '../../utils/transactionSort';
 
 interface AccountLedgerViewProps {
   account: FinancialAccount;
@@ -84,8 +85,8 @@ export const AccountLedgerView: React.FC<AccountLedgerViewProps> = ({
       t.accountId === account.id || t.accountName === account.name
     );
 
-    // 2. Sort chronologically ascending
-    const chronological = [...rawTx].sort((a, b) => a.date.localeCompare(b.date));
+    // 2. Sort chronologically ascending (oldest first, breaking same-day ties by creation time)
+    const chronological = [...rawTx].sort(compareTransactionsOldestFirst);
 
     let running = account.initialBalance;
     let inSum = 0;

@@ -22,6 +22,7 @@ import {
   qhubReimburseRates
 } from '../db/schema.ts';
 import { requireAuth, type AuthRequest } from './auth.ts';
+import { compareTransactionsNewestFirst } from '../utils/transactionSort.ts';
 
 export const workspaceRouter = Router();
 
@@ -414,10 +415,12 @@ workspaceRouter.get('/workspace', requireAuth, requireDatabase, async (req: Auth
     const pref = prefRows[0];
     const initialized = Boolean(pref?.initialized);
 
-    const sortedTxs = [...txRows].sort((a, b) => {
-      if (a.date !== b.date) return b.date.localeCompare(a.date);
-      return b.id.localeCompare(a.id);
-    });
+    const sortedTxs = [...txRows].sort((a, b) =>
+      compareTransactionsNewestFirst(
+        { id: a.id, date: a.date, createdAt: a.clientCreatedAt || undefined },
+        { id: b.id, date: b.date, createdAt: b.clientCreatedAt || undefined }
+      )
+    );
 
     res.json({
       initialized,
@@ -481,6 +484,7 @@ workspaceRouter.get('/workspace', requireAuth, requireDatabase, async (req: Auth
           isVoided: t.isVoided ?? undefined,
           voidedAt: t.voidedAt || undefined,
           voidReason: t.voidReason || undefined,
+          createdAt: t.clientCreatedAt || undefined,
         })),
         debts: debtRows.map(d => ({
           id: d.id,
@@ -747,6 +751,7 @@ workspaceRouter.post('/workspace/sync', requireAuth, requireDatabase, async (req
           isVoided: Boolean(t.isVoided),
           voidedAt: sanitizeOptStr(t.voidedAt, 64),
           voidReason: sanitizeOptStr(t.voidReason, 300),
+          clientCreatedAt: sanitizeOptStr(t.clientCreatedAt ?? t.createdAt, 64),
           updatedAt: new Date(),
         };
         await tx.insert(qhubTransactions).values(values).onConflictDoUpdate({
@@ -1163,6 +1168,7 @@ workspaceRouter.post('/workspace/:collection', requireAuth, requireDatabase, asy
           isVoided: Boolean(d.isVoided),
           voidedAt: sanitizeOptStr(d.voidedAt, 64),
           voidReason: sanitizeOptStr(d.voidReason, 300),
+          clientCreatedAt: sanitizeOptStr(d.clientCreatedAt ?? d.createdAt, 64),
           updatedAt: new Date(),
         };
         await db.insert(qhubTransactions).values(values).onConflictDoUpdate({

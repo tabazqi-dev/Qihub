@@ -86,6 +86,7 @@ export interface JournalEntry {
   totalDebit: number;
   totalCredit: number;
   isBalanced: boolean;
+  createdAt?: string;
 }
 
 export interface ClosedPeriodRecord {
@@ -169,6 +170,7 @@ export interface FinanceTransaction {
   isVoided?: boolean;
   voidedAt?: string;
   voidReason?: string;
+  createdAt?: string;
 }
 
 export interface DebtLineItem {

@@ -10,6 +10,7 @@ import { auth, googleProvider } from '../firebase';
 import { isContraVoidTransaction, BASE_CHART_OF_ACCOUNTS, inferLiabilityCoaCode } from '../utils/accounting';
 import { getDebtLineItems, sanitizeSafeImageSrc } from '../utils/debtItems';
 import { findClosedPeriodForDate } from '../utils/billingPeriod';
+import { compareTransactionsNewestFirst } from '../utils/transactionSort';
 import {
   NavigationTab,
   TodoItem,
@@ -563,10 +564,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     if (Array.isArray(ws.accounts)) setAccounts(ws.accounts);
     if (Array.isArray(ws.transactions)) {
-      const sorted = [...ws.transactions].sort((a, b) => {
-        if (a.date !== b.date) return b.date.localeCompare(a.date);
-        return b.id.localeCompare(a.id);
-      });
+      const sorted = [...ws.transactions].sort(compareTransactionsNewestFirst);
       setTransactions(sorted);
     }
     if (Array.isArray(ws.debts)) setDebts(ws.debts);
@@ -1372,7 +1370,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       transferType,
       targetAccountId: targetAcc.id,
       targetAccountName: targetAcc.name,
-      notes: notes || `Transfer antar akun dari ${sourceAcc.name} ke ${targetAcc.name}`
+      notes: notes || `Transfer antar akun dari ${sourceAcc.name} ke ${targetAcc.name}`,
+      createdAt: new Date(baseTs).toISOString(),
     };
     newTransactions.push(outTx);
 
@@ -1391,7 +1390,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       transferType,
       targetAccountId: sourceAcc.id,
       targetAccountName: sourceAcc.name,
-      notes: notes || `Penerimaan transfer dari ${sourceAcc.name}`
+      notes: notes || `Penerimaan transfer dari ${sourceAcc.name}`,
+      createdAt: new Date(baseTs + 1).toISOString(),
     };
     newTransactions.push(inTx);
 
@@ -1408,12 +1408,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         accountId: sourceAcc.id,
         accountName: sourceAcc.name,
         transferId,
-        notes: `Biaya admin transfer ${sourceAcc.name} ke ${targetAcc.name}`
+        notes: `Biaya admin transfer ${sourceAcc.name} ke ${targetAcc.name}`,
+        createdAt: new Date(baseTs + 2).toISOString(),
       };
       newTransactions.push(feeTx);
     }
 
-    setTransactions(prev => [...newTransactions, ...prev]);
+    setTransactions(prev => [...newTransactions, ...prev].sort(compareTransactionsNewestFirst));
     newTransactions.forEach(tx => {
       void cloudWriteDoc('transactions', tx.id, tx as unknown as Record<string, unknown>);
     });
@@ -1435,7 +1436,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       showToast(`Tanggal ${adjDate} berada di periode terkunci (${lockedPeriod.label}). Buka kembali (Reopen) terlebih dahulu.`, 'warning');
       return;
     }
-    const id = 'tx-adj-' + Date.now();
+    const adjNow = Date.now();
+    const id = 'tx-adj-' + adjNow;
     const isIncrease = payload.adjustmentType === 'increase';
     const adjTx: FinanceTransaction = {
       id,
@@ -1451,10 +1453,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isAdjustment: true,
       coaCode: payload.coaCode,
       coaName: payload.coaName,
-      notes: `Adjustment Saldo ${targetAcc.name} (${isIncrease ? 'Penambahan +' : 'Pengurangan -'}) contra COA [${payload.coaCode}] ${payload.coaName}`
+      notes: `Adjustment Saldo ${targetAcc.name} (${isIncrease ? 'Penambahan +' : 'Pengurangan -'}) contra COA [${payload.coaCode}] ${payload.coaName}`,
+      createdAt: new Date(adjNow).toISOString(),
     };
 
-    setTransactions(prev => [adjTx, ...prev]);
+    setTransactions(prev => [adjTx, ...prev].sort(compareTransactionsNewestFirst));
     void cloudWriteDoc('transactions', id, adjTx as unknown as Record<string, unknown>);
     showToast(
       `Adjustment ${targetAcc.name} (${isIncrease ? '+' : '-'} Rp ${payload.amount.toLocaleString('id-ID')}) contra [${payload.coaCode}] berhasil dicatat!`,
@@ -1544,7 +1547,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    const id = 'tx-' + Date.now();
+    const txNow = Date.now();
+    const id = 'tx-' + txNow;
     const matchedAccount = accounts.find(a => a.id === tx.accountId) || accounts.find(a => a.name === tx.accountName);
     const resolvedWalletType = matchedAccount ? (matchedAccount.type === 'cash' ? 'cash' : 'non_cash') : tx.walletType;
     const resolvedAccountName = matchedAccount ? matchedAccount.name : tx.accountName;
@@ -1555,10 +1559,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id,
       walletType: resolvedWalletType,
       accountName: resolvedAccountName,
-      accountId: resolvedAccountId
+      accountId: resolvedAccountId,
+      createdAt: tx.createdAt || new Date(txNow).toISOString(),
     };
 
-    setTransactions(prev => [finalTx, ...prev]);
+    setTransactions(prev => [finalTx, ...prev].sort(compareTransactionsNewestFirst));
     void cloudWriteDoc('transactions', id, finalTx as unknown as Record<string, unknown>);
     showToast(`Transaksi "${tx.title}" dicatat (${resolvedAccountName || (tx.walletType === 'cash' ? 'Uang Tunai' : 'Non-Tunai')})`, 'success');
   };
@@ -1597,7 +1602,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if ((cleanStateUpdates as Record<string, unknown>).coaCode === null) cleanStateUpdates.coaCode = undefined;
     if ((cleanStateUpdates as Record<string, unknown>).coaName === null) cleanStateUpdates.coaName = undefined;
     if ((cleanStateUpdates as Record<string, unknown>).notes === null) cleanStateUpdates.notes = undefined;
-    setTransactions(prev => prev.map(t => t.id === id ? { ...t, ...cleanStateUpdates } : t));
+    setTransactions(prev =>
+      prev.map(t => t.id === id ? { ...t, ...cleanStateUpdates } : t).sort(compareTransactionsNewestFirst)
+    );
     void cloudUpdateDoc('transactions', id, updates as Record<string, unknown>);
     showToast('Transaksi diperbarui', 'info');
   };
@@ -1653,6 +1660,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         creditAccountName: orig.debitAccountName,
         isVoided: false,
         notes: `Transaksi lawan (Void) dari "${orig.title}"${cleanReason ? ` — Alasan: ${cleanReason}` : ''}`.slice(0, 950),
+        createdAt: new Date(baseTs + idx).toISOString(),
       };
       contraTxs.push(contraTx);
       voidMetaById[orig.id] = {
@@ -1667,7 +1675,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const meta = voidMetaById[t.id];
         return meta ? { ...t, isVoided: true, voidedAt, voidReason: meta.voidReason } : t;
       }),
-    ]);
+    ].sort(compareTransactionsNewestFirst));
 
     targetsToVoid.forEach(orig => {
       const meta = voidMetaById[orig.id];
@@ -1723,8 +1731,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           coaCode: liabilityCode,
           coaName: liabilityCoa?.name || 'Utang Pribadi Jangka Pendek',
           notes: `Dana pinjaman / hutang dari ${debt.creditorName} ditambahkan ke saldo ${targetAcc.name}`,
+          createdAt: new Date(baseTs + 1).toISOString(),
         };
-        setTransactions(prev => [inflowTx, ...prev]);
+        setTransactions(prev => [inflowTx, ...prev].sort(compareTransactionsNewestFirst));
         void cloudWriteDoc('transactions', sourceTransactionId, inflowTx as unknown as Record<string, unknown>);
       }
     }
@@ -1783,7 +1792,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     )));
     void cloudUpdateDoc('myDebts', debtId, { amountPaid: nextPaid, status: nextStatus });
 
-    const txId = 'tx-' + Date.now();
+    const txNow = Date.now();
+    const txId = 'tx-' + txNow;
     const paymentTx: FinanceTransaction = {
       id: txId,
       type: 'expense',
@@ -1796,10 +1806,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       accountId: sourceAcc?.id,
       accountName: sourceAccName,
       relatedDebtId: debtId,
-      notes: notes || `Pembayaran cicilan hutang ke ${targetDebt.creditorName}`
+      notes: notes || `Pembayaran cicilan hutang ke ${targetDebt.creditorName}`,
+      createdAt: new Date(txNow).toISOString(),
     };
 
-    setTransactions(prev => [paymentTx, ...prev]);
+    setTransactions(prev => [paymentTx, ...prev].sort(compareTransactionsNewestFirst));
     void cloudWriteDoc('transactions', txId, paymentTx as unknown as Record<string, unknown>);
 
     if (nextStatus === 'paid') {
@@ -1851,9 +1862,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           accountId: sourceAcc.id,
           accountName: sourceAcc.name,
           relatedDebtId: id,
-          notes: `Dana pinjaman piutang dipotong dari ${sourceAcc.name} untuk ${debt.debtorName}`
+          notes: `Dana pinjaman piutang dipotong dari ${sourceAcc.name} untuk ${debt.debtorName}`,
+          createdAt: new Date(baseTs + 1).toISOString(),
         };
-        setTransactions(prev => [disbursementTx, ...prev]);
+        setTransactions(prev => [disbursementTx, ...prev].sort(compareTransactionsNewestFirst));
         void cloudWriteDoc('transactions', disbursementTxId, disbursementTx as unknown as Record<string, unknown>);
       }
     }
@@ -1962,7 +1974,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const destAcc = accounts.find(a => a.id === destinationAccountId);
       if (destAcc) {
         destAccName = destAcc.name;
-        const txId = 'tx-' + Date.now();
+        const txNow = Date.now();
+        const txId = 'tx-' + txNow;
         const repaymentTx: FinanceTransaction = {
           id: txId,
           type: 'income',
@@ -1975,9 +1988,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           accountId: destAcc.id,
           accountName: destAcc.name,
           relatedDebtId: id,
-          notes: `Penerimaan dana pelunasan piutang ke ${destAcc.name}`
+          notes: `Penerimaan dana pelunasan piutang ke ${destAcc.name}`,
+          createdAt: new Date(txNow).toISOString(),
         };
-        setTransactions(prev => [repaymentTx, ...prev]);
+        setTransactions(prev => [repaymentTx, ...prev].sort(compareTransactionsNewestFirst));
         void cloudWriteDoc('transactions', txId, repaymentTx as unknown as Record<string, unknown>);
       }
     }
@@ -2133,7 +2147,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       confetti({ particleCount: 60, spread: 70, origin: { y: 0.7 } });
       if (paymentAccountId) {
         const targetAcc = accounts.find(a => a.id === paymentAccountId);
-        const txId = 'tx-rmb-' + Date.now();
+        const txNow = Date.now();
+        const txId = 'tx-rmb-' + txNow;
         const depositTx: FinanceTransaction = {
           id: txId,
           type: 'income',
@@ -2145,9 +2160,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           walletType: targetAcc?.type === 'cash' ? 'cash' : 'non_cash',
           accountId: targetAcc?.id,
           accountName: targetAcc?.name,
-          notes: `Pencairan klaim reimburse #${item.no} (${item.description}) ke ${targetAcc?.name || 'Rekening'}`
+          notes: `Pencairan klaim reimburse #${item.no} (${item.description}) ke ${targetAcc?.name || 'Rekening'}`,
+          createdAt: new Date(txNow).toISOString(),
         };
-        setTransactions(prev => [depositTx, ...prev]);
+        setTransactions(prev => [depositTx, ...prev].sort(compareTransactionsNewestFirst));
         void cloudWriteDoc('transactions', txId, depositTx as unknown as Record<string, unknown>);
         showToast(`Reimburse "${item.property}" cair! Rp ${item.totalAmount.toLocaleString('id-ID')} masuk ke ${targetAcc?.name || 'rekening'}.`, 'success');
       } else {
@@ -2291,7 +2307,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       if (Array.isArray(data.accounts)) setAccounts(data.accounts);
       if (Array.isArray(data.todos)) setTodos(data.todos);
-      if (Array.isArray(data.transactions)) setTransactions(data.transactions);
+      if (Array.isArray(data.transactions)) {
+        setTransactions([...data.transactions].sort(compareTransactionsNewestFirst));
+      }
       if (Array.isArray(data.debts)) setDebts(data.debts);
       if (Array.isArray(data.myDebts)) setMyDebts(data.myDebts);
       if (Array.isArray(data.categoryBudgets)) setCategoryBudgets(data.categoryBudgets);

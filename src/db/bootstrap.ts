@@ -16,6 +16,7 @@ const REQUIRED_SCHEMA_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['qhub_preferences', 'closed_periods'],
   ['qhub_accounts', 'coa_code'],
   ['qhub_transactions', 'void_reason'],
+  ['qhub_transactions', 'client_created_at'],
   ['qhub_debts', 'items'],
   ['qhub_my_debts', 'add_to_account'],
   ['qhub_category_budgets', 'limit'],
@@ -125,6 +126,7 @@ CREATE TABLE IF NOT EXISTS qhub_transactions (
   is_voided BOOLEAN DEFAULT FALSE,
   voided_at TEXT,
   void_reason TEXT,
+  client_created_at TEXT,
   updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
   PRIMARY KEY (user_id, id)
 );
@@ -299,6 +301,7 @@ ALTER TABLE qhub_preferences ADD COLUMN IF NOT EXISTS custom_coa JSONB NOT NULL 
 ALTER TABLE qhub_preferences ADD COLUMN IF NOT EXISTS closed_periods JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE qhub_my_debts ADD COLUMN IF NOT EXISTS add_to_account BOOLEAN;
 ALTER TABLE qhub_profiles ADD COLUMN IF NOT EXISTS monthly_cutoff_day INTEGER NOT NULL DEFAULT 26;
+ALTER TABLE qhub_transactions ADD COLUMN IF NOT EXISTS client_created_at TEXT;
 `;
 
 async function isSchemaReadyForRuntimeUser(pool: Pool): Promise<boolean> {

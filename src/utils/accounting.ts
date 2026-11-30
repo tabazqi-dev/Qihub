@@ -9,6 +9,7 @@ import {
   DebtReceivable,
   ClosedPeriodRecord
 } from '../types';
+import { compareTransactionsNewestFirst, compareTransactionsOldestFirst } from './transactionSort';
 
 export const isContraVoidTransaction = (tx: Pick<FinanceTransaction, 'id' | 'title'>): boolean => {
   return tx.id.startsWith('tx-void-') || tx.title.startsWith('[VOID] ');
@@ -855,7 +856,8 @@ export const generateStandardJournalEntries = (
       ],
       totalDebit: nominal,
       totalCredit: nominal,
-      isBalanced: true
+      isBalanced: true,
+      createdAt: tx.createdAt,
     });
   });
 
@@ -978,7 +980,12 @@ export const generateStandardJournalEntries = (
     });
   }
 
-  return entries.sort((a, b) => b.date.localeCompare(a.date));
+  return entries.sort((a, b) =>
+    compareTransactionsNewestFirst(
+      { id: a.transactionId || a.id, date: a.date, createdAt: a.createdAt },
+      { id: b.transactionId || b.id, date: b.date, createdAt: b.createdAt }
+    )
+  );
 };
 
 export interface PeriodClosingAccountItem {
@@ -1124,7 +1131,12 @@ export const calculateCoaLedgers = (
   });
 
   // Sort entries chronologically to compute running balance correctly
-  const chronologicalEntries = [...journalEntries].sort((a, b) => a.date.localeCompare(b.date));
+  const chronologicalEntries = [...journalEntries].sort((a, b) =>
+    compareTransactionsOldestFirst(
+      { id: a.transactionId || a.id, date: a.date, createdAt: a.createdAt },
+      { id: b.transactionId || b.id, date: b.date, createdAt: b.createdAt }
+    )
+  );
 
   chronologicalEntries.forEach(entry => {
     entry.lines.forEach(line => {
