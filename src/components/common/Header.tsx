@@ -28,6 +28,7 @@ const TAB_TITLES: Record<NavigationTab, { title: string; subtitle: string }> = {
   barcode: { title: 'QR & Barcode Studio', subtitle: 'Generator & pemindai barcode / QR code' },
   focus: { title: 'Pomodoro Focus Timer', subtitle: 'Ritme kerja terfokus dengan suara latar' },
   logbook: { title: 'Logbook Kerja Harian', subtitle: 'Pencatatan aktivitas harian dan ekspor laporan XLSX' },
+  training: { title: 'Absen & Tanda Tangan Training', subtitle: 'Pencatatan daftar hadir peserta training & unduh PDF resmi' },
   architecture: { title: 'Arsitektur Modular Super App', subtitle: 'Struktur kode & panduan integrasi sistem' },
 };
 

@@ -58,6 +58,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
     { label: 'Todo & Master Kalender', tab: 'todos', desc: 'Kalender bulanan & task board' },
     { label: 'Catatan & Knowledge Base', tab: 'notes', desc: 'Editor Markdown & catatan penting' },
     { label: 'Focus Pomodoro Timer', tab: 'focus', desc: 'Sesi fokus & produktivitas' },
+    { label: 'Absen & Tanda Tangan Training', tab: 'training', desc: 'Sesi training, tanda tangan digital peserta, & cetak PDF' },
     { label: 'Arsitektur Super App', tab: 'architecture', desc: 'Spesifikasi teknis & panduan kode' },
   ];
 

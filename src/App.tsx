@@ -23,6 +23,7 @@ import { PdfToolsView } from './components/pdf/PdfToolsView';
 import { BarcodeQrView } from './components/barcode/BarcodeQrView';
 import { FocusTimerView } from './components/focus/FocusTimerView';
 import { LogbookView } from './components/logbook/LogbookView';
+import { TrainingAttendanceView } from './components/training/TrainingAttendanceView';
 import { ArchitectureGuideModal } from './components/docs/ArchitectureGuideModal';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { LoginScreen } from './components/auth/LoginScreen';
@@ -64,6 +65,8 @@ const MainShell: React.FC = () => {
         return <FocusTimerView />;
       case 'logbook':
         return <LogbookView />;
+      case 'training':
+        return <TrainingAttendanceView />;
       case 'architecture':
         return <ArchitectureGuideModal />;
       default:

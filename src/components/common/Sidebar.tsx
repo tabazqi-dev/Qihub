@@ -21,7 +21,8 @@ import {
   Cloud,
   CloudOff,
   LogOut,
-  ArrowLeftRight
+  ArrowLeftRight,
+  UserCheck
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -66,6 +67,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'pdftools', label: 'PDF Utilities', icon: FileType },
     { id: 'barcode', label: 'QR & Barcode Hub', icon: QrCode },
     { id: 'focus', label: 'Focus Pomodoro', icon: Timer },
+    { id: 'training', label: 'Absen Training', icon: UserCheck },
     { id: 'architecture', label: 'Arsitektur Super App', icon: Layers },
   ];
 

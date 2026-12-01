@@ -18,7 +18,8 @@ import {
   Flame,
   FileText,
   ArrowLeftRight,
-  ClipboardList
+  ClipboardList,
+  UserCheck
 } from 'lucide-react';
 
 interface DashboardViewProps {
@@ -301,6 +302,19 @@ export const DashboardView: React.FC<DashboardViewProps> = () => {
             <div className="min-w-0">
               <p className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 truncate">Tagih Piutang</p>
               <p className="text-[11px] text-neutral-500 truncate">Kirim WA / Invoice</p>
+            </div>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('training')}
+            className="flex items-center gap-3 p-3 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-all text-left group cursor-pointer border border-neutral-200/60 dark:border-neutral-700/60"
+          >
+            <div className="w-9 h-9 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+              <UserCheck className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 truncate">Absen Training</p>
+              <p className="text-[11px] text-neutral-500 truncate">Tanda tangan & Cetak PDF</p>
             </div>
           </button>
 

@@ -10,6 +10,7 @@ export type NavigationTab =
   | 'barcode' 
   | 'focus' 
   | 'logbook'
+  | 'training'
   | 'architecture';
 
 export interface LogbookEntry {
@@ -329,5 +330,26 @@ export interface ReimbursementItem {
   paymentAccountId?: string; // Bank / E-Wallet / Cash where funds were received
   selectedDates?: string[]; // Array of YYYY-MM-DD dates clicked by user
   notes?: string;
+  createdAt: string;
+}
+
+export interface TrainingAttendee {
+  id: string;
+  name: string;
+  email: string;
+  position: string;
+  department: string;
+  signatureDataUrl: string; // Base64 signature image
+  signedAt: string;
+}
+
+export interface TrainingSession {
+  id: string;
+  topic: string;
+  date: string; // YYYY-MM-DD
+  trainer?: string;
+  location?: string;
+  notes?: string;
+  attendees: TrainingAttendee[];
   createdAt: string;
 }

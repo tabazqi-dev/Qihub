@@ -37,7 +37,9 @@ import {
   LogbookEntry,
   SavedBarcode,
   ChartOfAccount,
-  ClosedPeriodRecord
+  ClosedPeriodRecord,
+  TrainingSession,
+  TrainingAttendee
 } from '../types';
 
 interface ToastMessage {
@@ -164,6 +166,14 @@ interface AppContextType {
   savedBarcodes: SavedBarcode[];
   addSavedBarcode: (barcode: Omit<SavedBarcode, 'id' | 'createdAt'>) => void;
   deleteSavedBarcode: (id: string) => void;
+
+  // Training Attendance
+  trainingSessions: TrainingSession[];
+  addTrainingSession: (session: Omit<TrainingSession, 'id' | 'attendees' | 'createdAt'>) => string;
+  updateTrainingSession: (id: string, updates: Partial<TrainingSession>) => void;
+  deleteTrainingSession: (id: string) => void;
+  addTrainingAttendee: (sessionId: string, attendee: Omit<TrainingAttendee, 'id' | 'signedAt'>) => void;
+  deleteTrainingAttendee: (sessionId: string, attendeeId: string) => void;
 
   // Global Toast
   toasts: ToastMessage[];
@@ -356,6 +366,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [savedBarcodes, setSavedBarcodes] = useState<SavedBarcode[]>(() =>
     readJsonStorage<SavedBarcode[]>('omnihub_saved_barcodes', [])
   );
+  const [trainingSessions, setTrainingSessions] = useState<TrainingSession[]>(() => {
+    const stored = readJsonStorage<TrainingSession[]>('omnihub_training_sessions', []);
+    if (stored.length > 0) return stored;
+    return [
+      {
+        id: 'ts-1',
+        topic: 'React & TypeScript Best Practices',
+        date: new Date().toISOString().split('T')[0],
+        trainer: 'Bpk. Ahmad',
+        location: 'Meeting Room Lt. 3',
+        attendees: [
+          {
+            id: 'att-1',
+            name: 'Budi Santoso',
+            email: 'budi@sindata.co.id',
+            position: 'Software Engineer',
+            department: 'IT / Engineering',
+            signatureDataUrl: '',
+            signedAt: new Date().toISOString(),
+          }
+        ],
+        createdAt: new Date().toISOString(),
+      }
+    ];
+  });
   const [reimbursements, setReimbursements] = useState<ReimbursementItem[]>(() => {
     const parsed = readJsonStorage<ReimbursementItem[]>('omnihub_reimbursements', []);
     if (!Array.isArray(parsed)) return [];
@@ -468,6 +503,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => { localStorage.setItem('omnihub_habits', JSON.stringify(habits)); }, [habits]);
   useEffect(() => { localStorage.setItem('omnihub_logbook_entries', JSON.stringify(logbookEntries)); }, [logbookEntries]);
   useEffect(() => { localStorage.setItem('omnihub_saved_barcodes', JSON.stringify(savedBarcodes)); }, [savedBarcodes]);
+  useEffect(() => { localStorage.setItem('omnihub_training_sessions', JSON.stringify(trainingSessions)); }, [trainingSessions]);
   useEffect(() => { localStorage.setItem('omnihub_reimbursements', JSON.stringify(reimbursements)); }, [reimbursements]);
   useEffect(() => { localStorage.setItem('omnihub_reimburse_rates', JSON.stringify(reimburseRates)); }, [reimburseRates]);
   useEffect(() => { localStorage.setItem('omnihub_custom_coa', JSON.stringify(customCoaAccounts)); }, [customCoaAccounts]);
@@ -1965,6 +2001,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast('Data piutang telah dihapus', 'info');
   };
 
+  // Training Session & Attendance Methods
+  const addTrainingSession = (session: Omit<TrainingSession, 'id' | 'attendees' | 'createdAt'>): string => {
+    const id = 'ts-' + Date.now();
+    const newSession: TrainingSession = {
+      ...session,
+      id,
+      attendees: [],
+      createdAt: new Date().toISOString(),
+    };
+    setTrainingSessions(prev => [newSession, ...prev]);
+    return id;
+  };
+
+  const updateTrainingSession = (id: string, updates: Partial<TrainingSession>) => {
+    setTrainingSessions(prev => prev.map(s => s.id === id ? { ...s, ...updates } : s));
+  };
+
+  const deleteTrainingSession = (id: string) => {
+    setTrainingSessions(prev => prev.filter(s => s.id !== id));
+    showToast('Sesi training dihapus', 'info');
+  };
+
+  const addTrainingAttendee = (sessionId: string, attendee: Omit<TrainingAttendee, 'id' | 'signedAt'>) => {
+    const attId = 'att-' + Date.now();
+    const newAttendee: TrainingAttendee = {
+      ...attendee,
+      id: attId,
+      signedAt: new Date().toISOString(),
+    };
+    setTrainingSessions(prev =>
+      prev.map(s => s.id === sessionId ? { ...s, attendees: [...s.attendees, newAttendee] } : s)
+    );
+  };
+
+  const deleteTrainingAttendee = (sessionId: string, attendeeId: string) => {
+    setTrainingSessions(prev =>
+      prev.map(s => s.id === sessionId ? { ...s, attendees: s.attendees.filter(a => a.id !== attendeeId) } : s)
+    );
+    showToast('Peserta dihapus dari daftar absen', 'info');
+  };
+
   const recordDebtPayment = (id: string, paymentAmount: number, destinationAccountId?: string) => {
     const target = debts.find(d => d.id === id);
     if (!target) return;
@@ -2280,6 +2357,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       habits,
       logbookEntries,
       savedBarcodes,
+      trainingSessions,
       reimbursements,
       reimburseRates,
       customCoa: customCoaAccounts,
@@ -2317,6 +2395,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (Array.isArray(data.habits)) setHabits(data.habits);
       if (Array.isArray(data.logbookEntries)) setLogbookEntries(data.logbookEntries);
       if (Array.isArray(data.savedBarcodes)) setSavedBarcodes(data.savedBarcodes);
+      if (Array.isArray(data.trainingSessions)) setTrainingSessions(data.trainingSessions);
       if (Array.isArray(data.reimbursements)) setReimbursements(data.reimbursements);
       if (Array.isArray(data.reimburseRates)) setReimburseRates(data.reimburseRates);
       if (Array.isArray(data.customCoa)) setCustomCoaAccounts(data.customCoa);
@@ -2439,6 +2518,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateLogbookEntry,
         deleteLogbookEntry,
         savedBarcodes,
+        trainingSessions,
+        addTrainingSession,
+        updateTrainingSession,
+        deleteTrainingSession,
+        addTrainingAttendee,
+        deleteTrainingAttendee,
         addSavedBarcode,
         deleteSavedBarcode,
         toasts,
