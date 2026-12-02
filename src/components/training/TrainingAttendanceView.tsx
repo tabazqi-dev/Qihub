@@ -418,17 +418,15 @@ export const TrainingAttendanceView: React.FC = () => {
             doc.text(val, currentX + colWidths[idx] / 2, currentY + 6.5, { align: 'center' });
           } else if (idx < 5 && val && val !== '-') {
             doc.setFont('helvetica', 'normal');
-            doc.setFontSize(7.5);
+            let fontSize = 7.5;
+            doc.setFontSize(fontSize);
             doc.setTextColor(20, 20, 20);
-            const maxWidth = colWidths[idx] - 3;
-            let displayVal = val;
-            if (doc.getTextWidth(displayVal) > maxWidth) {
-              while (displayVal.length > 1 && doc.getTextWidth(displayVal + '..') > maxWidth) {
-                displayVal = displayVal.slice(0, -1);
-              }
-              displayVal = displayVal + '..';
+            const maxWidth = colWidths[idx] - 2.5;
+            while (doc.getTextWidth(val) > maxWidth && fontSize > 5) {
+              fontSize -= 0.5;
+              doc.setFontSize(fontSize);
             }
-            doc.text(displayVal, currentX + 2, currentY + 6.5);
+            doc.text(val, currentX + 1.5, currentY + 6.8);
           }
           currentX += colWidths[idx];
         });
@@ -474,6 +472,189 @@ export const TrainingAttendanceView: React.FC = () => {
       showToast('Berkas PDF Absen Training berhasil diunduh!', 'success');
     } catch {
       showToast('Gagal menghasilkan berkas PDF', 'error');
+    }
+  };
+
+  const handleDownloadHotelPdf = async (hotelKey: string) => {
+    const sessionsToExport = trainingSessions.filter((s) => getHotelKey(s) === hotelKey);
+    if (sessionsToExport.length === 0) return;
+
+    try {
+      let logoDataUrl = '';
+      try {
+        const res = await fetch('/assets/aistudio/images_ffa0012a.png');
+        const blob = await res.blob();
+        logoDataUrl = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(reader.result as string);
+          reader.readAsDataURL(blob);
+        });
+      } catch {
+        // Fallback
+      }
+
+      const doc = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+      });
+
+      const pageWidth = 210;
+      const margin = 15;
+
+      for (let sIdx = 0; sIdx < sessionsToExport.length; sIdx++) {
+        const session = sessionsToExport[sIdx];
+        if (sIdx > 0) {
+          doc.addPage();
+        }
+
+        const drawHeader = () => {
+          if (logoDataUrl) {
+            doc.addImage(logoDataUrl, 'PNG', margin, 11, 46, 13);
+          } else {
+            doc.setDrawColor(20, 20, 20);
+            doc.setLineWidth(0.6);
+            doc.setFillColor(20, 20, 20);
+            doc.rect(margin, 11, 10, 10, 'F');
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(15);
+            doc.setTextColor(200, 20, 20);
+            doc.text('SINDATA', margin + 12, 17.5);
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(7.5);
+            doc.setTextColor(70, 70, 70);
+            doc.text('PT. SUPRANUSA SINDATA', margin + 12, 21.5);
+          }
+          doc.setDrawColor(20, 20, 20);
+          doc.setLineWidth(0.8);
+          doc.line(margin, 26, pageWidth - margin, 26);
+        };
+
+        drawHeader();
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.setTextColor(20, 20, 20);
+        const formattedDate = formatDateDDMMYYYY(session.date || new Date().toISOString().split('T')[0]);
+        const dateText = `Date : ${formattedDate}`;
+        doc.text(dateText, pageWidth - margin - 65, 34);
+        doc.setLineWidth(0.3);
+        doc.line(pageWidth - margin - 65, 36, pageWidth - margin, 36);
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(12);
+        doc.text('TRAINING ATTENDANCE LIST', pageWidth / 2, 44, { align: 'center' });
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10);
+        const hotelPrefix = session.hotelName ? `[${session.hotelName}] ` : '';
+        doc.text(`TOPIC : ${hotelPrefix}${session.topic}`, margin, 53);
+
+        const startY = 60;
+        const colWidths = [10, 38, 42, 30, 30, 30];
+        const headers = ['NO', 'NAME', 'EMAIL', 'POSITION', 'DEPARTEMENT', 'SIGN'];
+        let currentY = startY;
+        const rowHeight = 10;
+        const maxRows = Math.max(15, session.attendees.length);
+
+        const drawTableHeader = (y: number) => {
+          doc.setFillColor(255, 255, 255);
+          doc.setDrawColor(20, 20, 20);
+          doc.setLineWidth(0.4);
+
+          let currentX = margin;
+          headers.forEach((h, idx) => {
+            doc.rect(currentX, y, colWidths[idx], rowHeight, 'S');
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(8.5);
+            doc.setTextColor(20, 20, 20);
+            doc.text(h, currentX + colWidths[idx] / 2, y + 6.5, { align: 'center' });
+            currentX += colWidths[idx];
+          });
+        };
+
+        drawTableHeader(currentY);
+        currentY += rowHeight;
+
+        for (let i = 0; i < maxRows; i++) {
+          if (currentY + rowHeight > 265) {
+            doc.addPage();
+            currentY = 25;
+            drawTableHeader(currentY);
+            currentY += rowHeight;
+          }
+
+          const attendee = session.attendees[i];
+          let currentX = margin;
+
+          const rowValues = [
+            String(i + 1),
+            attendee ? attendee.name : '',
+            attendee ? attendee.email : '',
+            attendee ? attendee.position : '',
+            attendee ? attendee.department : '',
+            '',
+          ];
+
+          rowValues.forEach((val, idx) => {
+            doc.rect(currentX, currentY, colWidths[idx], rowHeight);
+            if (idx === 0) {
+              doc.setFont('helvetica', 'normal');
+              doc.setFontSize(8.5);
+              doc.setTextColor(50, 50, 50);
+              doc.text(val, currentX + colWidths[idx] / 2, currentY + 6.5, { align: 'center' });
+            } else if (idx < 5 && val && val !== '-') {
+              doc.setFont('helvetica', 'normal');
+              let fontSize = 7.5;
+              doc.setFontSize(fontSize);
+              doc.setTextColor(20, 20, 20);
+              const maxWidth = colWidths[idx] - 2.5;
+              while (doc.getTextWidth(val) > maxWidth && fontSize > 5) {
+                fontSize -= 0.5;
+                doc.setFontSize(fontSize);
+              }
+              doc.text(val, currentX + 1.5, currentY + 6.8);
+            }
+            currentX += colWidths[idx];
+          });
+
+          if (attendee && attendee.signatureDataUrl) {
+            try {
+              const sigX = margin + colWidths[0] + colWidths[1] + colWidths[2] + colWidths[3] + colWidths[4] + 1;
+              const sigY = currentY + 1;
+              doc.addImage(attendee.signatureDataUrl, 'PNG', sigX, sigY, colWidths[5] - 2, rowHeight - 2);
+            } catch {
+              // Ignore
+            }
+          }
+
+          currentY += rowHeight;
+        }
+
+        currentY += 14;
+        if (currentY > 260) {
+          doc.addPage();
+          currentY = 30;
+        }
+
+        const signatureCenterX = pageWidth - margin - 35;
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9);
+        doc.setTextColor(40, 40, 40);
+        doc.text('Prepared by,', signatureCenterX, currentY, { align: 'center' });
+
+        currentY += 20;
+        const trainerDisplay = session.trainer
+          ? `( ${session.trainer} )`
+          : '( ___________________________ )';
+        doc.text(trainerDisplay, signatureCenterX, currentY, { align: 'center' });
+      }
+
+      const hotelNameSafe = hotelKey === UNNAMED_HOTEL_KEY ? 'All_Hotels' : hotelKey.replace(/[^a-zA-Z0-9_-]/g, '_');
+      doc.save(`Training_Attendance_Hotel_${hotelNameSafe}_${sessionsToExport.length}_sessions.pdf`);
+      showToast(`PDF Gabungan ${sessionsToExport.length} sesi untuk hotel ${getHotelLabel(hotelKey)} berhasil diunduh!`, 'success');
+    } catch {
+      showToast('Gagal menghasilkan berkas PDF gabungan hotel', 'error');
     }
   };
 
@@ -576,16 +757,29 @@ export const TrainingAttendanceView: React.FC = () => {
                         {sessions.length} Sesi
                       </span>
                     </div>
-                    {hotelKey !== UNNAMED_HOTEL_KEY && (
-                      <button
-                        type="button"
-                        onClick={() => openCreateSessionModal(hotelKey)}
-                        className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Tambah Sesi di Hotel Ini</span>
-                      </button>
-                    )}
+                    <div className="flex items-center gap-3">
+                      {sessions.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadHotelPdf(hotelKey)}
+                          className="text-[11px] font-semibold text-neutral-700 dark:text-neutral-200 hover:text-indigo-600 dark:hover:text-indigo-400 bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 px-2.5 py-1 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-xs"
+                          title="Download Semua Sesi Hotel Ini dalam 1 File PDF"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Download PDF Gabungan ({sessions.length} Sesi)</span>
+                        </button>
+                      )}
+                      {hotelKey !== UNNAMED_HOTEL_KEY && (
+                        <button
+                          type="button"
+                          onClick={() => openCreateSessionModal(hotelKey)}
+                          className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Tambah Sesi</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap gap-2.5">
@@ -685,14 +879,26 @@ export const TrainingAttendanceView: React.FC = () => {
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={handleDownloadPdf}
-                className="px-4 py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 dark:bg-white dark:hover:bg-neutral-100 text-white dark:text-neutral-900 text-xs font-semibold flex items-center gap-2 cursor-pointer shadow-sm transition-colors whitespace-nowrap shrink-0"
-              >
-                <Download className="w-4 h-4" />
-                <span>Download PDF Absen (Logo Resmi Sindata)</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  className="px-4 py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 dark:bg-white dark:hover:bg-neutral-100 text-white dark:text-neutral-900 text-xs font-semibold flex items-center gap-2 cursor-pointer shadow-sm transition-colors whitespace-nowrap shrink-0"
+                  title="Download PDF untuk sesi aktif ini saja"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download PDF Sesi Ini</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadHotelPdf(getHotelKey(selectedSession))}
+                  className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer shadow-sm transition-colors whitespace-nowrap shrink-0"
+                  title="Download semua sesi di hotel ini ke dalam 1 file PDF"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download Semua Sesi Hotel Ini (1 PDF)</span>
+                </button>
+              </div>
             </div>
 
             {/* Sign-In Form for Participants (Spacious Layout: Inputs Left, Signature Right) */}
