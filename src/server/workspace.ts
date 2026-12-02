@@ -19,7 +19,9 @@ import {
   qhubLogbookEntries,
   qhubSavedBarcodes,
   qhubReimbursements,
-  qhubReimburseRates
+  qhubReimburseRates,
+  qhubTrainingSessions,
+  type StoredTrainingAttendee
 } from '../db/schema.ts';
 import { requireAuth, type AuthRequest } from './auth.ts';
 import { compareTransactionsNewestFirst } from '../utils/transactionSort.ts';
@@ -67,6 +69,22 @@ function sanitizeDebtItems(val: unknown): { id: string; description: string; amo
     }))
     .filter((item) => item.amount > 0 || item.description.trim().length > 0);
   return items.length > 0 ? items : null;
+}
+
+function sanitizeTrainingAttendees(val: unknown): StoredTrainingAttendee[] {
+  if (!Array.isArray(val)) return [];
+  return val
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .slice(0, 500)
+    .map((item, idx) => ({
+      id: sanitizeId(item.id, `att-${idx}`),
+      name: sanitizeStr(item.name, 140, 'Peserta') || 'Peserta',
+      email: sanitizeStr(item.email, 254, '-') || '-',
+      position: sanitizeStr(item.position, 120, '-') || '-',
+      department: sanitizeStr(item.department, 120, '-') || '-',
+      signatureDataUrl: sanitizeOptImage(item.signatureDataUrl) || '',
+      signedAt: sanitizeStr(item.signedAt, 64, new Date().toISOString()) || new Date().toISOString(),
+    }));
 }
 
 function sanitizeNum(val: unknown, fallback = 0, min = -1e12, max = 1e12): number {
@@ -395,6 +413,7 @@ workspaceRouter.get('/workspace', requireAuth, requireDatabase, async (req: Auth
       barcodeRows,
       reimburseRows,
       rateRows,
+      trainingSessionRows,
     ] = await Promise.all([
       db.select().from(qhubProfiles).where(eq(qhubProfiles.userId, uid)),
       db.select().from(qhubPreferences).where(eq(qhubPreferences.userId, uid)),
@@ -410,6 +429,7 @@ workspaceRouter.get('/workspace', requireAuth, requireDatabase, async (req: Auth
       db.select().from(qhubSavedBarcodes).where(eq(qhubSavedBarcodes.userId, uid)),
       db.select().from(qhubReimbursements).where(eq(qhubReimbursements.userId, uid)),
       db.select().from(qhubReimburseRates).where(eq(qhubReimburseRates.userId, uid)),
+      db.select().from(qhubTrainingSessions).where(eq(qhubTrainingSessions.userId, uid)).orderBy(desc(qhubTrainingSessions.date), desc(qhubTrainingSessions.clientCreatedAt)),
     ]);
 
     const pref = prefRows[0];
@@ -604,6 +624,17 @@ workspaceRouter.get('/workspace', requireAuth, requireDatabase, async (req: Auth
           type: rt.type,
           wdRate: Number(rt.wdRate) || 0,
           weRate: Number(rt.weRate) || 0,
+        })),
+        trainingSessions: trainingSessionRows.map(ts => ({
+          id: ts.id,
+          hotelName: ts.hotelName || undefined,
+          topic: ts.topic,
+          date: ts.date,
+          trainer: ts.trainer || undefined,
+          location: ts.location || undefined,
+          notes: ts.notes || undefined,
+          attendees: Array.isArray(ts.attendees) ? ts.attendees : [],
+          createdAt: ts.clientCreatedAt,
         })),
       },
     });
@@ -985,6 +1016,27 @@ workspaceRouter.post('/workspace/sync', requireAuth, requireDatabase, async (req
           set: { ...values, userId: undefined, id: undefined } as any,
         });
       });
+
+      await upsertMany(ws.trainingSessions, async (ts) => {
+        const id = sanitizeId(ts.id, 'ts');
+        const values = {
+          id,
+          userId: uid,
+          hotelName: sanitizeOptStr(ts.hotelName, 160),
+          topic: sanitizeStr(ts.topic, 240, 'Sesi Training') || 'Sesi Training',
+          date: sanitizeDate(ts.date),
+          trainer: sanitizeOptStr(ts.trainer, 140),
+          location: sanitizeOptStr(ts.location, 200),
+          notes: sanitizeOptStr(ts.notes, 1000),
+          attendees: sanitizeTrainingAttendees(ts.attendees),
+          clientCreatedAt: sanitizeStr(ts.clientCreatedAt ?? ts.createdAt, 64, new Date().toISOString()),
+          updatedAt: new Date(),
+        };
+        await tx.insert(qhubTrainingSessions).values(values).onConflictDoUpdate({
+          target: [qhubTrainingSessions.userId, qhubTrainingSessions.id],
+          set: { ...values, userId: undefined, id: undefined } as any,
+        });
+      });
     });
 
     return res.json({ success: true });
@@ -1086,7 +1138,8 @@ type SupportedCollection =
   | 'logbook'
   | 'barcodes'
   | 'reimbursements'
-  | 'reimburseRates';
+  | 'reimburseRates'
+  | 'trainingSessions';
 
 const COLLECTIONS_SET = new Set<string>([
   'accounts',
@@ -1101,6 +1154,7 @@ const COLLECTIONS_SET = new Set<string>([
   'barcodes',
   'reimbursements',
   'reimburseRates',
+  'trainingSessions',
 ]);
 
 workspaceRouter.post('/workspace/:collection', requireAuth, requireDatabase, async (req: AuthRequest, res) => {
@@ -1403,6 +1457,27 @@ workspaceRouter.post('/workspace/:collection', requireAuth, requireDatabase, asy
         });
         break;
       }
+      case 'trainingSessions': {
+        const id = sanitizeId(d.id, 'ts');
+        const values = {
+          id,
+          userId: uid,
+          hotelName: sanitizeOptStr(d.hotelName, 160),
+          topic: sanitizeStr(d.topic, 240, 'Sesi Training') || 'Sesi Training',
+          date: sanitizeDate(d.date),
+          trainer: sanitizeOptStr(d.trainer, 140),
+          location: sanitizeOptStr(d.location, 200),
+          notes: sanitizeOptStr(d.notes, 1000),
+          attendees: sanitizeTrainingAttendees(d.attendees),
+          clientCreatedAt: sanitizeStr(d.clientCreatedAt ?? d.createdAt, 64, new Date().toISOString()),
+          updatedAt: new Date(),
+        };
+        await db.insert(qhubTrainingSessions).values(values).onConflictDoUpdate({
+          target: [qhubTrainingSessions.userId, qhubTrainingSessions.id],
+          set: { ...values, userId: undefined, id: undefined } as any,
+        });
+        break;
+      }
     }
 
     return res.status(201).json({ success: true });
@@ -1589,6 +1664,18 @@ workspaceRouter.patch('/workspace/:collection/:id', requireAuth, requireDatabase
         await db.update(qhubReimburseRates).set(patch).where(and(eq(qhubReimburseRates.userId, uid), eq(qhubReimburseRates.id, id)));
         break;
       }
+      case 'trainingSessions': {
+        const patch: Record<string, unknown> = { updatedAt: new Date() };
+        if (d.hotelName !== undefined) patch.hotelName = sanitizeOptStr(d.hotelName, 160);
+        if (d.topic !== undefined) patch.topic = sanitizeStr(d.topic, 240, 'Sesi Training') || 'Sesi Training';
+        if (d.date !== undefined) patch.date = sanitizeDate(d.date);
+        if (d.trainer !== undefined) patch.trainer = sanitizeOptStr(d.trainer, 140);
+        if (d.location !== undefined) patch.location = sanitizeOptStr(d.location, 200);
+        if (d.notes !== undefined) patch.notes = sanitizeOptStr(d.notes, 1000);
+        if (d.attendees !== undefined) patch.attendees = sanitizeTrainingAttendees(d.attendees);
+        await db.update(qhubTrainingSessions).set(patch).where(and(eq(qhubTrainingSessions.userId, uid), eq(qhubTrainingSessions.id, id)));
+        break;
+      }
     }
 
     return res.json({ success: true });
@@ -1646,6 +1733,9 @@ workspaceRouter.delete('/workspace/:collection/:id', requireAuth, requireDatabas
         break;
       case 'reimburseRates':
         await db.delete(qhubReimburseRates).where(and(eq(qhubReimburseRates.userId, uid), eq(qhubReimburseRates.id, id)));
+        break;
+      case 'trainingSessions':
+        await db.delete(qhubTrainingSessions).where(and(eq(qhubTrainingSessions.userId, uid), eq(qhubTrainingSessions.id, id)));
         break;
     }
 

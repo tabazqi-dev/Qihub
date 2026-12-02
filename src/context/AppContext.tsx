@@ -230,11 +230,26 @@ const USER_STORAGE_KEYS = [
   'omnihub_habits',
   'omnihub_logbook_entries',
   'omnihub_saved_barcodes',
+  'omnihub_training_sessions',
+  'omnihub_training_synced_ids',
   'omnihub_reimbursements',
   'omnihub_reimburse_rates',
   'omnihub_custom_coa',
   'omnihub_closed_periods',
 ];
+
+const TRAINING_SYNCED_IDS_KEY = 'omnihub_training_synced_ids';
+
+function isUntouchedDefaultTrainingSession(s: TrainingSession): boolean {
+  return (
+    s.id === 'ts-1' &&
+    s.topic === 'React & TypeScript Best Practices' &&
+    !s.hotelName &&
+    s.attendees.length === 1 &&
+    s.attendees[0]?.id === 'att-1' &&
+    !s.attendees[0]?.signatureDataUrl
+  );
+}
 
 function clearUserWorkspaceStorage() {
   USER_STORAGE_KEYS.forEach((k) => {
@@ -415,6 +430,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     readJsonStorage<ClosedPeriodRecord[]>('omnihub_closed_periods', [])
   );
 
+  const trainingSessionsRef = useRef<TrainingSession[]>(trainingSessions);
+  trainingSessionsRef.current = trainingSessions;
+
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -435,6 +453,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     habits,
     logbookEntries,
     savedBarcodes,
+    trainingSessions,
     reimbursements,
     reimburseRates
   });
@@ -454,6 +473,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     habits,
     logbookEntries,
     savedBarcodes,
+    trainingSessions,
     reimbursements,
     reimburseRates
   };
@@ -545,14 +565,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!token) {
       throw new ApiRequestError(401, 'Pengguna belum masuk.', 'UNAUTHENTICATED');
     }
-    const res = await fetch(path, {
-      ...init,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-        ...(init?.headers || {}),
-      },
-    });
+
+    const executeRequest = (authToken: string) =>
+      fetch(path, {
+        ...init,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+          ...(init?.headers || {}),
+        },
+      });
+
+    let res = await executeRequest(token);
+    if (res.status === 401 && !localTokenRef.current && auth.currentUser) {
+      const refreshedToken = await auth.currentUser.getIdToken(true);
+      res = await executeRequest(refreshedToken);
+    }
+
     const text = await res.text();
     let payload: any = {};
     try {
@@ -570,8 +599,68 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return payload as T;
   };
 
-  const applyWorkspaceSnapshot = (ws: any) => {
-    if (!ws || typeof ws !== 'object') return;
+  const mergeTrainingSessionsWithCloud = (cloudList: TrainingSession[]): TrainingSession[] => {
+    const localList = trainingSessionsRef.current;
+    const previouslySyncedIds = new Set(readJsonStorage<string[]>(TRAINING_SYNCED_IDS_KEY, []));
+    const cloudMap = new Map(cloudList.map((s) => [s.id, s]));
+    const mergedMap = new Map<string, TrainingSession>();
+    const sessionsToPush: TrainingSession[] = [];
+
+    for (const cs of cloudList) {
+      const ls = localList.find((x) => x.id === cs.id);
+      if (ls && !previouslySyncedIds.has(ls.id)) {
+        const cloudAttIds = new Set(cs.attendees.map((a) => a.id));
+        const extraLocalAtts = ls.attendees.filter((a) => !cloudAttIds.has(a.id));
+        if (extraLocalAtts.length > 0 || (ls.hotelName && !cs.hotelName)) {
+          const mergedSession: TrainingSession = {
+            ...cs,
+            hotelName: cs.hotelName || ls.hotelName,
+            attendees: [...cs.attendees, ...extraLocalAtts],
+          };
+          mergedMap.set(cs.id, mergedSession);
+          sessionsToPush.push(mergedSession);
+        } else {
+          mergedMap.set(cs.id, cs);
+        }
+      } else {
+        mergedMap.set(cs.id, cs);
+      }
+    }
+
+    const hasRealData =
+      cloudList.length > 0 || localList.some((x) => !isUntouchedDefaultTrainingSession(x));
+
+    for (const ls of localList) {
+      if (cloudMap.has(ls.id)) continue;
+      if (previouslySyncedIds.has(ls.id)) continue;
+      if (isUntouchedDefaultTrainingSession(ls) && hasRealData) continue;
+      mergedMap.set(ls.id, ls);
+      sessionsToPush.push(ls);
+    }
+
+    const mergedList = Array.from(mergedMap.values()).sort(
+      (a, b) =>
+        (b.date || '').localeCompare(a.date || '') ||
+        (b.createdAt || '').localeCompare(a.createdAt || '')
+    );
+
+    setTrainingSessions(mergedList);
+    trainingSessionsRef.current = mergedList;
+
+    try {
+      localStorage.setItem(
+        TRAINING_SYNCED_IDS_KEY,
+        JSON.stringify(cloudList.map((s) => s.id))
+      );
+    } catch {
+      // ignore storage errors
+    }
+
+    return sessionsToPush;
+  };
+
+  const applyWorkspaceSnapshot = (ws: any): TrainingSession[] => {
+    if (!ws || typeof ws !== 'object') return [];
     if (ws.profile) {
       setProfile({
         name: ws.profile.name || DEFAULT_PROFILE.name,
@@ -613,6 +702,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (Array.isArray(ws.savedBarcodes)) setSavedBarcodes(ws.savedBarcodes);
     if (Array.isArray(ws.reimbursements)) setReimbursements(ws.reimbursements);
     if (Array.isArray(ws.reimburseRates)) setReimburseRates(ws.reimburseRates);
+
+    const cloudTraining: TrainingSession[] = Array.isArray(ws.trainingSessions)
+      ? ws.trainingSessions
+      : [];
+    return mergeTrainingSessionsWithCloud(cloudTraining);
   };
 
   const resetPrivateWorkspaceToDefaults = (displayName?: string) => {
@@ -637,6 +731,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setHabits([]);
     setLogbookEntries([]);
     setSavedBarcodes([]);
+    setTrainingSessions([]);
+    trainingSessionsRef.current = [];
     setReimbursements([]);
     setReimburseRates(DEFAULT_REIMBURSE_RATES);
 
@@ -656,6 +752,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       habits: [],
       logbookEntries: [],
       savedBarcodes: [],
+      trainingSessions: [],
       reimbursements: [],
       reimburseRates: DEFAULT_REIMBURSE_RATES,
     };
@@ -663,13 +760,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const syncFullWorkspaceToPostgres = async (options?: { overwriteExisting?: boolean; overrideWorkspace?: Record<string, unknown> }) => {
     const overwriteExisting = options?.overwriteExisting ?? true;
+    const workspacePayload = options?.overrideWorkspace ?? latestStateRef.current;
     await apiFetch('/api/workspace/sync', {
       method: 'POST',
       body: JSON.stringify({
         overwriteExisting,
-        workspace: options?.overrideWorkspace ?? latestStateRef.current,
+        workspace: workspacePayload,
       }),
     });
+    const syncedSessions = Array.isArray((workspacePayload as any)?.trainingSessions)
+      ? ((workspacePayload as any).trainingSessions as TrainingSession[])
+      : [];
+    try {
+      localStorage.setItem(
+        TRAINING_SYNCED_IDS_KEY,
+        JSON.stringify(syncedSessions.map((s) => s.id))
+      );
+    } catch {
+      // ignore storage errors
+    }
     dbConfiguredRef.current = true;
     lastSyncedAtRef.current = Date.now();
   };
@@ -685,10 +794,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const data = await apiFetch<{ initialized: boolean; workspace: any }>('/api/workspace');
       dbConfiguredRef.current = true;
       if (!data.initialized) {
+        const preservedLiveTraining = !options?.seedStateOverride
+          ? trainingSessionsRef.current.filter((s) => !isUntouchedDefaultTrainingSession(s))
+          : [];
         const cleanSeed = options?.seedStateOverride ?? resetPrivateWorkspaceToDefaults(options?.displayName);
+        if (preservedLiveTraining.length > 0) {
+          setTrainingSessions(preservedLiveTraining);
+          trainingSessionsRef.current = preservedLiveTraining;
+          (cleanSeed as Record<string, unknown>).trainingSessions = preservedLiveTraining;
+        }
         await syncFullWorkspaceToPostgres({ overwriteExisting: false, overrideWorkspace: cleanSeed });
       } else {
-        applyWorkspaceSnapshot(data.workspace);
+        const sessionsToPush = applyWorkspaceSnapshot(data.workspace);
+        if (sessionsToPush.length > 0) {
+          const uploadedIds: string[] = [];
+          for (const ts of sessionsToPush) {
+            await apiFetch('/api/workspace/trainingSessions', {
+              method: 'POST',
+              body: JSON.stringify({
+                ...ts,
+                clientCreatedAt: ts.createdAt,
+              }),
+            });
+            uploadedIds.push(ts.id);
+          }
+          try {
+            const curSynced = new Set(readJsonStorage<string[]>(TRAINING_SYNCED_IDS_KEY, []));
+            uploadedIds.forEach((id) => curSynced.add(id));
+            localStorage.setItem(TRAINING_SYNCED_IDS_KEY, JSON.stringify(Array.from(curSynced)));
+          } catch {
+            // ignore storage errors
+          }
+          if (!options?.silent) {
+            showToast(`${uploadedIds.length} sesi training lokal berhasil disinkronkan ke cloud!`, 'success');
+          }
+        }
       }
       lastSyncedAtRef.current = Date.now();
       setSyncStatus('synced');
@@ -706,8 +846,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const cloudWriteDoc = async (colName: string, id: string, data: Record<string, unknown>) => {
-    if (!hasActiveSession() || !dbConfiguredRef.current) return;
+  const cloudWriteDoc = async (colName: string, id: string, data: Record<string, unknown>): Promise<boolean> => {
+    if (!hasActiveSession() || !dbConfiguredRef.current) return false;
     setSyncStatus('syncing');
     try {
       await apiFetch(`/api/workspace/${encodeURIComponent(colName)}`, {
@@ -716,15 +856,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       lastSyncedAtRef.current = Date.now();
       setSyncStatus('synced');
+      return true;
     } catch (err) {
       if (err instanceof ApiRequestError && err.code === 'DATABASE_NOT_CONFIGURED') {
         dbConfiguredRef.current = false;
         setSyncStatus('local');
-        return;
+        return false;
       }
       setSyncStatus('error');
       showToast('Gagal menyimpan perubahan ke database PostgreSQL.', 'error');
       console.error('PostgreSQL CREATE failed:', colName, id, err);
+      return false;
     }
   };
 
@@ -2004,22 +2146,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Training Session & Attendance Methods
   const addTrainingSession = (session: Omit<TrainingSession, 'id' | 'attendees' | 'createdAt'>): string => {
     const id = 'ts-' + Date.now();
+    const createdAtIso = new Date().toISOString();
     const newSession: TrainingSession = {
       ...session,
       id,
       attendees: [],
-      createdAt: new Date().toISOString(),
+      createdAt: createdAtIso,
     };
-    setTrainingSessions(prev => [newSession, ...prev]);
+    const nextList = [newSession, ...trainingSessionsRef.current];
+    trainingSessionsRef.current = nextList;
+    setTrainingSessions(nextList);
+
+    const { createdAt: clientCreatedAt, ...rest } = newSession;
+    void cloudWriteDoc('trainingSessions', id, { ...rest, clientCreatedAt }).then((ok) => {
+      if (ok) {
+        try {
+          const curSynced = new Set(readJsonStorage<string[]>(TRAINING_SYNCED_IDS_KEY, []));
+          curSynced.add(id);
+          localStorage.setItem(TRAINING_SYNCED_IDS_KEY, JSON.stringify(Array.from(curSynced)));
+        } catch {
+          // ignore storage errors
+        }
+      }
+    });
     return id;
   };
 
   const updateTrainingSession = (id: string, updates: Partial<TrainingSession>) => {
-    setTrainingSessions(prev => prev.map(s => s.id === id ? { ...s, ...updates } : s));
+    const nextList = trainingSessionsRef.current.map((s) => (s.id === id ? { ...s, ...updates } : s));
+    trainingSessionsRef.current = nextList;
+    setTrainingSessions(nextList);
+    const { createdAt: _c, ...rest } = updates;
+    void cloudUpdateDoc('trainingSessions', id, rest as Record<string, unknown>);
   };
 
   const deleteTrainingSession = (id: string) => {
-    setTrainingSessions(prev => prev.filter(s => s.id !== id));
+    const nextList = trainingSessionsRef.current.filter((s) => s.id !== id);
+    trainingSessionsRef.current = nextList;
+    setTrainingSessions(nextList);
+    try {
+      const curSynced = readJsonStorage<string[]>(TRAINING_SYNCED_IDS_KEY, []).filter((x) => x !== id);
+      localStorage.setItem(TRAINING_SYNCED_IDS_KEY, JSON.stringify(curSynced));
+    } catch {
+      // ignore storage errors
+    }
+    void cloudDeleteDoc('trainingSessions', id);
     showToast('Sesi training dihapus', 'info');
   };
 
@@ -2030,15 +2201,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id: attId,
       signedAt: new Date().toISOString(),
     };
-    setTrainingSessions(prev =>
-      prev.map(s => s.id === sessionId ? { ...s, attendees: [...s.attendees, newAttendee] } : s)
+    const targetSession = trainingSessionsRef.current.find((s) => s.id === sessionId);
+    if (!targetSession) return;
+    const nextAttendees = [...targetSession.attendees, newAttendee];
+    const nextList = trainingSessionsRef.current.map((s) =>
+      s.id === sessionId ? { ...s, attendees: nextAttendees } : s
     );
+    trainingSessionsRef.current = nextList;
+    setTrainingSessions(nextList);
+    void cloudUpdateDoc('trainingSessions', sessionId, { attendees: nextAttendees });
   };
 
   const deleteTrainingAttendee = (sessionId: string, attendeeId: string) => {
-    setTrainingSessions(prev =>
-      prev.map(s => s.id === sessionId ? { ...s, attendees: s.attendees.filter(a => a.id !== attendeeId) } : s)
+    const targetSession = trainingSessionsRef.current.find((s) => s.id === sessionId);
+    if (!targetSession) return;
+    const nextAttendees = targetSession.attendees.filter((a) => a.id !== attendeeId);
+    const nextList = trainingSessionsRef.current.map((s) =>
+      s.id === sessionId ? { ...s, attendees: nextAttendees } : s
     );
+    trainingSessionsRef.current = nextList;
+    setTrainingSessions(nextList);
+    void cloudUpdateDoc('trainingSessions', sessionId, { attendees: nextAttendees });
     showToast('Peserta dihapus dari daftar absen', 'info');
   };
 

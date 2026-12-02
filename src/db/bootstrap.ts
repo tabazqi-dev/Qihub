@@ -27,6 +27,8 @@ const REQUIRED_SCHEMA_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['qhub_saved_barcodes', 'data_url'],
   ['qhub_reimbursements', 'selected_dates'],
   ['qhub_reimburse_rates', 'wd_rate'],
+  ['qhub_training_sessions', 'hotel_name'],
+  ['qhub_training_sessions', 'attendees'],
 ];
 
 const QHUB_TABLES = Array.from(new Set(REQUIRED_SCHEMA_PAIRS.map(([t]) => t)));
@@ -291,6 +293,21 @@ CREATE TABLE IF NOT EXISTS qhub_reimburse_rates (
   PRIMARY KEY (user_id, id)
 );
 
+CREATE TABLE IF NOT EXISTS qhub_training_sessions (
+  id TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES qhub_users(uid) ON DELETE CASCADE,
+  hotel_name TEXT,
+  topic TEXT NOT NULL,
+  date TEXT NOT NULL,
+  trainer TEXT,
+  location TEXT,
+  notes TEXT,
+  attendees JSONB NOT NULL DEFAULT '[]'::jsonb,
+  client_created_at TEXT NOT NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (user_id, id)
+);
+
 ALTER TABLE qhub_profiles ADD COLUMN IF NOT EXISTS app_name TEXT;
 ALTER TABLE qhub_profiles ADD COLUMN IF NOT EXISTS app_logo_url TEXT;
 ALTER TABLE qhub_debts ADD COLUMN IF NOT EXISTS items JSONB;
@@ -302,6 +319,7 @@ ALTER TABLE qhub_preferences ADD COLUMN IF NOT EXISTS closed_periods JSONB NOT N
 ALTER TABLE qhub_my_debts ADD COLUMN IF NOT EXISTS add_to_account BOOLEAN;
 ALTER TABLE qhub_profiles ADD COLUMN IF NOT EXISTS monthly_cutoff_day INTEGER NOT NULL DEFAULT 26;
 ALTER TABLE qhub_transactions ADD COLUMN IF NOT EXISTS client_created_at TEXT;
+ALTER TABLE qhub_training_sessions ADD COLUMN IF NOT EXISTS hotel_name TEXT;
 `;
 
 async function isSchemaReadyForRuntimeUser(pool: Pool): Promise<boolean> {

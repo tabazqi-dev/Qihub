@@ -345,6 +345,7 @@ export interface TrainingAttendee {
 
 export interface TrainingSession {
   id: string;
+  hotelName?: string;
   topic: string;
   date: string; // YYYY-MM-DD
   trainer?: string;

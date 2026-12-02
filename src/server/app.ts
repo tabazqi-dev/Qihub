@@ -7,7 +7,7 @@ import { isDatabaseConfigured } from '../db/index.ts';
 
 export const app = express();
 
-app.use(express.json({ limit: '4mb' }));
+app.use(express.json({ limit: '10mb' }));
 
 // Q'Hub Authentication & PostgreSQL Workspace Sync API
 app.use('/api/auth', authRouter);

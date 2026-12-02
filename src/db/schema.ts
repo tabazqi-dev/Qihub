@@ -329,3 +329,27 @@ export const qhubReimburseRates = pgTable('qhub_reimburse_rates', {
   weRate: doublePrecision('we_rate').notNull().default(0),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (t) => [primaryKey({ columns: [t.userId, t.id] })]);
+
+export interface StoredTrainingAttendee {
+  id: string;
+  name: string;
+  email: string;
+  position: string;
+  department: string;
+  signatureDataUrl: string;
+  signedAt: string;
+}
+
+export const qhubTrainingSessions = pgTable('qhub_training_sessions', {
+  id: text('id').notNull(),
+  userId: text('user_id').notNull().references(() => qhubUsers.uid, { onDelete: 'cascade' }),
+  hotelName: text('hotel_name'),
+  topic: text('topic').notNull(),
+  date: text('date').notNull(),
+  trainer: text('trainer'),
+  location: text('location'),
+  notes: text('notes'),
+  attendees: jsonb('attendees').$type<StoredTrainingAttendee[]>().notNull().default([]),
+  clientCreatedAt: text('client_created_at').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (t) => [primaryKey({ columns: [t.userId, t.id] })]);
