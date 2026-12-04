@@ -218,6 +218,7 @@ export interface MyDebtLiability {
   sourceAccountName?: string; // Nama akun penerima dana
   addToAccount?: boolean; // Apakah nominal hutang menambah saldo akun yang dipilih
   category?: string;
+  creditorPhone?: string; // No WhatsApp kreditor untuk konfirmasi pembayaran
   notes?: string;
 }
 

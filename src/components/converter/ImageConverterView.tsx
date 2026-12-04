@@ -558,7 +558,7 @@ export const ImageConverterView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-neutral-200 dark:border-neutral-800">
         <div>
           <h2 className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
-            Image Format Converter
+            Batch Image Converter & Resizer
           </h2>
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
             Ubah PNG ke JPG, JPG ke PNG, HEIC (iPhone) ke JPG/PNG, atau WebP secara instan di browser tanpa mengurangi privasi berkas Anda.

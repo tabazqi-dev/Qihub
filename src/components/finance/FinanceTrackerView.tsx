@@ -146,6 +146,7 @@ export const FinanceTrackerView: React.FC = () => {
     increaseDebtAmount,
     myDebts,
     addMyDebt,
+    updateMyDebt,
     deleteMyDebt,
     payMyDebt,
     categoryBudgets,
@@ -219,6 +220,7 @@ export const FinanceTrackerView: React.FC = () => {
   // ================= MY DEBTS (HUTANG SAYA) MODAL STATE =================
   const [isAddingMyDebt, setIsAddingMyDebt] = useState(false);
   const [myDebtCreditor, setMyDebtCreditor] = useState('');
+  const [myDebtCreditorPhone, setMyDebtCreditorPhone] = useState('');
   const [myDebtDesc, setMyDebtDesc] = useState('');
   const [myDebtAmount, setMyDebtAmount] = useState('');
   const [myDebtIssuedDate, setMyDebtIssuedDate] = useState(() => getOffsetDateStr(0));
@@ -823,6 +825,7 @@ export const FinanceTrackerView: React.FC = () => {
 
     addMyDebt({
       creditorName: myDebtCreditor.trim(),
+      creditorPhone: myDebtCreditorPhone.trim() || undefined,
       description: myDebtDesc.trim() || 'Kewajiban Hutang',
       amount: parsed,
       amountPaid: 0,
@@ -836,6 +839,7 @@ export const FinanceTrackerView: React.FC = () => {
     });
 
     setMyDebtCreditor('');
+    setMyDebtCreditorPhone('');
     setMyDebtDesc('');
     setMyDebtAmount('');
     setMyDebtIssuedDate(getOffsetDateStr(0));
@@ -853,6 +857,28 @@ export const FinanceTrackerView: React.FC = () => {
     setPayingMyDebt(null);
     setMyDebtPayAmount('');
     setMyDebtPayNotes('');
+  };
+
+  const handleSendMyDebtWhatsApp = (debt: MyDebtLiability) => {
+    let phone = debt.creditorPhone || '';
+    if (!phone.trim()) {
+      const entered = window.prompt(`Masukkan Nomor WhatsApp Kreditor (${debt.creditorName}):`, '08');
+      if (!entered) return;
+      phone = entered.trim();
+      updateMyDebt(debt.id, { creditorPhone: phone });
+      debt = { ...debt, creditorPhone: phone };
+    }
+
+    const sisa = debt.amount - debt.amountPaid;
+    const isPaid = debt.status === 'paid' || sisa <= 0;
+    const msg = isPaid
+      ? `Halo ${debt.creditorName}, saya mengonfirmasikan bahwa hutang saya untuk "${debt.description}" sebesar Rp ${debt.amount.toLocaleString('id-ID')} telah LUNAS dibayar. Terima kasih!`
+      : `Halo ${debt.creditorName}, konfirmasi pembayaran hutang/cicilan "${debt.description}". Terbayar: Rp ${debt.amountPaid.toLocaleString('id-ID')}. Sisa hutang saya saat ini: Rp ${sisa.toLocaleString('id-ID')}. Terima kasih!`;
+
+    const cleanPhone = phone.replace(/\D/g, '');
+    const formattedPhone = cleanPhone.startsWith('0') ? '62' + cleanPhone.slice(1) : cleanPhone;
+    window.open(`https://wa.me/${formattedPhone}?text=${encodeURIComponent(msg)}`, '_blank');
+    showToast('Pesan konfirmasi pembayaran hutang dibuka di WhatsApp!', 'success');
   };
 
   // 6. CSV Upload Saldo Awal
@@ -2227,100 +2253,200 @@ export const FinanceTrackerView: React.FC = () => {
           <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-neutral-200 dark:border-neutral-800">
               <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-900 dark:text-neutral-100">
-                Daftar Tagihan Hutang Saya ({myDebts.length})
+                Daftar Tagihan Hutang Saya ({myDebts.length} Item, {
+                  useMemo(() => {
+                    const set = new Set(myDebts.map(d => d.creditorName.trim().toLowerCase()));
+                    return set.size;
+                  }, [myDebts])
+                } Kreditor)
               </h4>
             </div>
 
-            {myDebts.length === 0 ? (
-              <div className="py-12 text-center text-neutral-400 space-y-2">
-                <CreditCard className="w-8 h-8 mx-auto opacity-40 text-rose-500" />
-                <p className="text-xs">Tidak ada catatan hutang aktif. Keuangan Anda bebas hutang!</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {myDebts.map((debt) => {
-                  const sisaHutang = debt.amount - debt.amountPaid;
-                  const isPaid = debt.status === 'paid';
-                  const percentPaid = Math.round((debt.amountPaid / debt.amount) * 100);
+            {(() => {
+              const groupedMyDebts = (() => {
+                const map = new Map<string, {
+                  creditorName: string;
+                  creditorPhone?: string;
+                  items: MyDebtLiability[];
+                  totalAmount: number;
+                  totalPaid: number;
+                }>();
 
-                  return (
-                    <div
-                      key={debt.id}
-                      className="p-4 rounded-xl bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200 dark:border-neutral-800 space-y-3"
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-neutral-900 dark:text-neutral-100">
-                              {debt.creditorName}
-                            </span>
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase font-mono ${
-                              isPaid 
-                                ? 'bg-emerald-100 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400' 
-                                : debt.status === 'partial'
-                                ? 'bg-amber-100 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400'
-                                : 'bg-rose-100 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400'
-                            }`}>
-                              {isPaid ? 'Lunas' : debt.status === 'partial' ? 'Cicilan Sebagian' : 'Belum Lunas'}
-                            </span>
+                for (const d of myDebts) {
+                  const key = d.creditorName.trim().toLowerCase();
+                  if (!map.has(key)) {
+                    map.set(key, {
+                      creditorName: d.creditorName,
+                      creditorPhone: d.creditorPhone,
+                      items: [],
+                      totalAmount: 0,
+                      totalPaid: 0,
+                    });
+                  }
+                  const group = map.get(key)!;
+                  group.items.push(d);
+                  group.totalAmount += d.amount;
+                  group.totalPaid += d.amountPaid;
+                  if (!group.creditorPhone && d.creditorPhone) {
+                    group.creditorPhone = d.creditorPhone;
+                  }
+                }
+                return Array.from(map.values());
+              })();
+
+              if (groupedMyDebts.length === 0) {
+                return (
+                  <div className="py-12 text-center text-neutral-400 space-y-2">
+                    <CreditCard className="w-8 h-8 mx-auto opacity-40 text-rose-500" />
+                    <p className="text-xs">Tidak ada catatan hutang aktif. Keuangan Anda bebas hutang!</p>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="space-y-4">
+                  {groupedMyDebts.map((group) => {
+                    const groupSisa = group.totalAmount - group.totalPaid;
+
+                    return (
+                      <div
+                        key={group.creditorName}
+                        className="p-4 rounded-2xl bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200 dark:border-neutral-800 space-y-3"
+                      >
+                        {/* Creditor Header */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-neutral-200 dark:border-neutral-700">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-bold text-neutral-900 dark:text-neutral-100 text-sm">
+                                {group.creditorName}
+                              </span>
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase font-mono bg-indigo-100 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400">
+                                {group.items.length} Item Hutang
+                              </span>
+                            </div>
+                            {group.creditorPhone && (
+                              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5 font-mono">
+                                WhatsApp: {group.creditorPhone}
+                              </p>
+                            )}
                           </div>
-                          <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
-                            {debt.description}
-                          </p>
-                        </div>
 
-                        <div className="flex items-center gap-2">
-                          {!isPaid && (
+                          <div className="flex items-center gap-2">
                             <button
                               onClick={() => {
-                                setPayingMyDebt(debt);
-                                setMyDebtPayAmount(sisaHutang.toLocaleString('id-ID'));
+                                setMyDebtCreditor(group.creditorName);
+                                setMyDebtCreditorPhone(group.creditorPhone || '');
+                                setIsAddingMyDebt(true);
                               }}
-                              className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs cursor-pointer"
+                              className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs flex items-center gap-1 cursor-pointer"
+                              title="Tambah item hutang baru untuk kreditor ini"
                             >
-                              Bayar / Cicil
+                              <span>+ Tambah Item Hutang</span>
                             </button>
-                          )}
-                          <button
-                            onClick={() => deleteMyDebt(debt.id)}
-                            className="p-1 rounded text-neutral-400 hover:text-rose-500 cursor-pointer"
-                            title="Hapus Hutang"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          </div>
                         </div>
-                      </div>
 
-                      {/* Progress Bar */}
-                      <div>
-                        <div className="flex justify-between text-[11px] font-mono text-neutral-500 mb-1">
-                          <span>Terbayar: Rp {debt.amountPaid.toLocaleString('id-ID')} ({percentPaid}%)</span>
-                          <span className="font-bold text-rose-600 dark:text-rose-400">
-                            Sisa: Rp {sisaHutang.toLocaleString('id-ID')}
-                          </span>
+                        {/* Summary for this Creditor */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono bg-white dark:bg-neutral-900 px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700">
+                          <span className="text-neutral-500">Total Komitmen: <strong className="text-neutral-900 dark:text-neutral-100">Rp {group.totalAmount.toLocaleString('id-ID')}</strong></span>
+                          <span className="text-emerald-600 dark:text-emerald-400">Terbayar: Rp {group.totalPaid.toLocaleString('id-ID')}</span>
+                          <span className="text-rose-600 dark:text-rose-400 font-bold">Sisa: Rp {groupSisa.toLocaleString('id-ID')}</span>
                         </div>
-                        <div className="w-full h-2 rounded-full bg-neutral-200 dark:bg-neutral-700 overflow-hidden">
-                          <div 
-                            className={`h-full transition-all ${isPaid ? 'bg-emerald-500' : 'bg-rose-500'}`}
-                            style={{ width: `${percentPaid}%` }}
-                          />
-                        </div>
-                      </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-neutral-400 font-mono pt-1">
-                        <span>Jatuh Tempo: {debt.dueDate}</span>
-                        {debt.addToAccount && debt.sourceAccountName && (
-                          <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                            + Saldo {debt.sourceAccountName}
-                          </span>
-                        )}
-                        <span>Dicatat: {debt.issuedDate}</span>
+                        {/* Debt Items Sub-list */}
+                        <div className="space-y-2.5">
+                          {group.items.map((debt) => {
+                            const sisaHutang = debt.amount - debt.amountPaid;
+                            const isPaid = debt.status === 'paid' || sisaHutang <= 0;
+                            const percentPaid = Math.round((debt.amountPaid / debt.amount) * 100);
+
+                            return (
+                              <div
+                                key={debt.id}
+                                className="p-3 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 space-y-2.5"
+                              >
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                  <div>
+                                    <div className="flex items-center gap-2">
+                                      <span className="text-xs font-bold text-neutral-900 dark:text-neutral-100">
+                                        {debt.description}
+                                      </span>
+                                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase font-mono ${
+                                        isPaid 
+                                          ? 'bg-emerald-100 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400' 
+                                          : debt.status === 'partial'
+                                          ? 'bg-amber-100 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400'
+                                          : 'bg-rose-100 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400'
+                                      }`}>
+                                        {isPaid ? 'Lunas' : debt.status === 'partial' ? 'Cicilan Sebagian' : 'Belum Lunas'}
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      onClick={() => handleSendMyDebtWhatsApp(debt)}
+                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold shadow-xs flex items-center gap-1 cursor-pointer"
+                                      title="Kirim Konfirmasi ke WhatsApp Kreditor"
+                                    >
+                                      <span>Kirim WA</span>
+                                    </button>
+                                    {!isPaid && (
+                                      <button
+                                        onClick={() => {
+                                          setPayingMyDebt(debt);
+                                          setMyDebtPayAmount(sisaHutang.toLocaleString('id-ID'));
+                                        }}
+                                        className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold shadow-xs cursor-pointer"
+                                      >
+                                        Bayar / Cicil
+                                      </button>
+                                    )}
+                                    <button
+                                      onClick={() => deleteMyDebt(debt.id)}
+                                      className="p-1 rounded text-neutral-400 hover:text-rose-500 cursor-pointer"
+                                      title="Hapus Item"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {/* Progress Bar */}
+                                <div>
+                                  <div className="flex justify-between text-[11px] font-mono text-neutral-500 mb-1">
+                                    <span>Nominal: Rp {debt.amount.toLocaleString('id-ID')} · Terbayar: Rp {debt.amountPaid.toLocaleString('id-ID')} ({percentPaid}%)</span>
+                                    <span className="font-bold text-rose-600 dark:text-rose-400">
+                                      Sisa: Rp {sisaHutang.toLocaleString('id-ID')}
+                                    </span>
+                                  </div>
+                                  <div className="w-full h-1.5 rounded-full bg-neutral-200 dark:bg-neutral-700 overflow-hidden">
+                                    <div 
+                                      className={`h-full transition-all ${isPaid ? 'bg-emerald-500' : 'bg-rose-500'}`}
+                                      style={{ width: `${percentPaid}%` }}
+                                    />
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-neutral-400 font-mono pt-0.5">
+                                  <span>Jatuh Tempo: {debt.dueDate}</span>
+                                  {debt.addToAccount && debt.sourceAccountName && (
+                                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                                      + Saldo {debt.sourceAccountName}
+                                    </span>
+                                  )}
+                                  <span>Dicatat: {debt.issuedDate}</span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -3540,6 +3666,17 @@ export const FinanceTrackerView: React.FC = () => {
                   placeholder="Contoh: GoPay Later, SpayLater, Bank Mandiri, Teman"
                   value={myDebtCreditor}
                   onChange={(e) => setMyDebtCreditor(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-neutral-50 dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold mb-1">No. WhatsApp Kreditor (Opsional)</label>
+                <input
+                  type="text"
+                  placeholder="Contoh: 081234567890"
+                  value={myDebtCreditorPhone}
+                  onChange={(e) => setMyDebtCreditorPhone(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl bg-neutral-50 dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700"
                 />
               </div>
