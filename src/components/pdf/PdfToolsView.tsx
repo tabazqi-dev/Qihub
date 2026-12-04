@@ -45,7 +45,15 @@ interface ImageFileItem {
   height: number;
 }
 
-type PdfSubTab = 'image-to-pdf' | 'text-to-pdf' | 'compress-pdf' | 'sign-pdf' | 'split-pdf';
+interface MergeFileItem {
+  id: string;
+  name: string;
+  size: number;
+  pageCount: number;
+  bytes: Uint8Array;
+}
+
+type PdfSubTab = 'image-to-pdf' | 'text-to-pdf' | 'compress-pdf' | 'sign-pdf' | 'split-pdf' | 'merge-pdf';
 
 export const PdfToolsView: React.FC = () => {
   const { showToast, profile } = useApp();
@@ -137,6 +145,101 @@ export const PdfToolsView: React.FC = () => {
   const isDraggingSigRef = useRef<boolean>(false);
   const dragStartOffsetRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const splitFileInputRef = useRef<HTMLInputElement>(null);
+
+  // ================= 6. MERGE PDF STATES =================
+  const [mergeFiles, setMergeFiles] = useState<MergeFileItem[]>([]);
+  const [mergedOutputName, setMergedOutputName] = useState<string>('Gabungan_Dokumen');
+  const [isMerging, setIsMerging] = useState<boolean>(false);
+  const mergeFileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleMergeFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    const newItems: MergeFileItem[] = [];
+    for (const file of Array.from(files)) {
+      if (file.type !== 'application/pdf') {
+        showToast(`Berkas "${file.name}" bukan PDF dan dilewati`, 'warning');
+        continue;
+      }
+      try {
+        const buffer = await file.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        const pdfDoc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+        const pageCount = pdfDoc.getPageCount();
+        newItems.push({
+          id: 'merge-' + Date.now() + Math.random().toString(36).substring(2, 6),
+          name: file.name,
+          size: file.size,
+          pageCount,
+          bytes,
+        });
+      } catch (err) {
+        console.error('Error loading merge PDF:', err);
+        showToast(`Gagal memuat berkas "${file.name}"`, 'error');
+      }
+    }
+
+    if (newItems.length > 0) {
+      setMergeFiles(prev => [...prev, ...newItems]);
+      showToast(`Berhasil menambahkan ${newItems.length} berkas PDF ke antrean`, 'success');
+    }
+    if (mergeFileInputRef.current) mergeFileInputRef.current.value = '';
+  };
+
+  const removeMergeFile = (id: string) => {
+    setMergeFiles(prev => prev.filter(f => f.id !== id));
+  };
+
+  const moveMergeFile = (index: number, direction: 'up' | 'down') => {
+    setMergeFiles(prev => {
+      const copy = [...prev];
+      const target = direction === 'up' ? index - 1 : index + 1;
+      if (target < 0 || target >= copy.length) return copy;
+      const temp = copy[index];
+      copy[index] = copy[target];
+      copy[target] = temp;
+      return copy;
+    });
+  };
+
+  const handleRunMergePdf = async () => {
+    if (mergeFiles.length < 2) {
+      showToast('Pilih minimal 2 berkas PDF untuk digabungkan', 'warning');
+      return;
+    }
+
+    setIsMerging(true);
+    showToast('Sedang menggabungkan berkas-berkas PDF...', 'info');
+
+    try {
+      const mergedDoc = await PDFDocument.create();
+
+      for (const fileItem of mergeFiles) {
+        const srcDoc = await PDFDocument.load(fileItem.bytes, { ignoreEncryption: true });
+        const pageIndices = srcDoc.getPageIndices();
+        const copiedPages = await mergedDoc.copyPages(srcDoc, pageIndices);
+        copiedPages.forEach(page => mergedDoc.addPage(page));
+      }
+
+      const outputBytes = await mergedDoc.save();
+      const blob = new Blob([outputBytes.buffer as ArrayBuffer], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+
+      const safeName = mergedOutputName.trim() || 'Gabungan_Dokumen';
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${safeName}.pdf`;
+      a.click();
+
+      showToast(`PDF berhasil digabungkan dan diunduh (${mergedDoc.getPageCount()} Halaman total)!`, 'success');
+    } catch (err) {
+      console.error('Error merging PDF files:', err);
+      showToast('Gagal menggabungkan dokumen PDF', 'error');
+    } finally {
+      setIsMerging(false);
+    }
+  };
 
   // Track exact natural aspect ratio whenever signatureDataUrl updates
   useEffect(() => {
@@ -1078,6 +1181,17 @@ export const PdfToolsView: React.FC = () => {
             <Scissors className="w-3.5 h-3.5" />
             <span>Split PDF</span>
           </button>
+          <button
+            onClick={() => setActiveSubTab('merge-pdf')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+              activeSubTab === 'merge-pdf'
+                ? 'bg-white dark:bg-neutral-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
+                : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>Gabungkan PDF</span>
+          </button>
         </div>
       </div>
 
@@ -1992,6 +2106,155 @@ export const PdfToolsView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* ================= TAB 6: MERGE PDF ================= */}
+      {activeSubTab === 'merge-pdf' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-in fade-in zoom-in-95 duration-200">
+          {/* Left (7 cols): Upload & Queue with Reordering */}
+          <div className="lg:col-span-7 space-y-4">
+            <div
+              onClick={() => mergeFileInputRef.current?.click()}
+              className="border-2 border-dashed border-neutral-300 dark:border-neutral-700 hover:border-indigo-500 rounded-2xl p-8 text-center bg-neutral-50 dark:bg-neutral-800/30 transition-all cursor-pointer group"
+            >
+              <input
+                ref={mergeFileInputRef}
+                type="file"
+                multiple
+                accept="application/pdf"
+                className="hidden"
+                onChange={handleMergeFileSelect}
+              />
+              <div className="w-12 h-12 mx-auto rounded-xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+                <Layers className="w-6 h-6" />
+              </div>
+              <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                Pilih atau Seret Beberapa Berkas PDF
+              </p>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+                Anda dapat memilih banyak file PDF sekaligus untuk digabungkan menjadi satu dokumen urut.
+              </p>
+            </div>
+
+            <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-500">
+                  Antrean Dokumen ({mergeFiles.length} File)
+                </h3>
+                {mergeFiles.length > 0 && (
+                  <button
+                    onClick={() => setMergeFiles([])}
+                    className="text-xs text-rose-500 hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Kosongkan Semua</span>
+                  </button>
+                )}
+              </div>
+
+              {mergeFiles.length === 0 ? (
+                <div className="py-12 text-center text-neutral-400">
+                  <FileText className="w-10 h-10 mx-auto text-neutral-300 dark:text-neutral-700 mb-2" />
+                  <p className="text-xs">Belum ada berkas PDF yang dipilih untuk digabungkan.</p>
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-[350px] overflow-y-auto">
+                  {mergeFiles.map((fileItem, index) => (
+                    <div
+                      key={fileItem.id}
+                      className="flex items-center gap-3 p-3 rounded-xl bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200 dark:border-neutral-800"
+                    >
+                      <span className="w-6 text-center font-mono text-xs font-bold text-neutral-400">
+                        {index + 1}
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 truncate">
+                          {fileItem.name}
+                        </p>
+                        <p className="text-[11px] text-neutral-400 mt-0.5">
+                          {fileItem.pageCount} Halaman · {(fileItem.size / 1024).toFixed(1)} KB
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          onClick={() => moveMergeFile(index, 'up')}
+                          disabled={index === 0}
+                          className="p-1 rounded text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 disabled:opacity-30 cursor-pointer"
+                          title="Pindah ke atas"
+                        >
+                          <ArrowUp className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => moveMergeFile(index, 'down')}
+                          disabled={index === mergeFiles.length - 1}
+                          className="p-1 rounded text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 disabled:opacity-30 cursor-pointer"
+                          title="Pindah ke bawah"
+                        >
+                          <ArrowDown className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => removeMergeFile(fileItem.id)}
+                          className="p-1 rounded text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                          title="Hapus berkas"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right (5 cols): Settings & Run */}
+          <div className="lg:col-span-5 space-y-4">
+            <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 space-y-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-900 dark:text-neutral-100">
+                Pengaturan Hasil Gabungan
+              </h3>
+
+              <div>
+                <label className="block text-xs font-semibold text-neutral-600 dark:text-neutral-400 mb-1.5">
+                  Nama Berkas Hasil Output
+                </label>
+                <div className="flex items-center">
+                  <input
+                    type="text"
+                    value={mergedOutputName}
+                    onChange={(e) => setMergedOutputName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 border border-neutral-300 dark:border-neutral-700 text-xs text-neutral-900 dark:text-neutral-100"
+                  />
+                  <span className="text-xs font-mono text-neutral-400 ml-2">.pdf</span>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200 dark:border-neutral-800 space-y-2 text-xs">
+                <div className="flex justify-between text-neutral-600 dark:text-neutral-400">
+                  <span>Total Berkas:</span>
+                  <span className="font-semibold text-neutral-900 dark:text-neutral-100">{mergeFiles.length} File</span>
+                </div>
+                <div className="flex justify-between text-neutral-600 dark:text-neutral-400">
+                  <span>Estimasi Halaman:</span>
+                  <span className="font-semibold text-neutral-900 dark:text-neutral-100">
+                    {mergeFiles.reduce((acc, f) => acc + f.pageCount, 0)} Halaman
+                  </span>
+                </div>
+              </div>
+
+              <button
+                onClick={handleRunMergePdf}
+                disabled={mergeFiles.length < 2 || isMerging}
+                className="w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 font-semibold text-xs shadow-md transition-all disabled:opacity-40 cursor-pointer"
+              >
+                {isMerging ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Layers className="w-4 h-4" />}
+                <span>{isMerging ? 'Menggabungkan PDF...' : 'Gabungkan & Unduh PDF'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
+

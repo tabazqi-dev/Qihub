@@ -122,7 +122,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {appName}
                   </span>
                   <span className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-mono text-[9px] font-bold">
-                    v3.0.0
+                    v3.0.1
                   </span>
                 </div>
                 <span className="text-[11px] text-neutral-500 dark:text-neutral-400 font-medium truncate">
@@ -284,7 +284,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {(!isCollapsed || isOpenMobile) && (
             <div className="pt-2 text-center">
               <span className="text-[10px] text-neutral-400 font-mono">
-                {appName} v3.0.0 • Enterprise Edition
+                {appName} v3.0.1 • Enterprise Edition
               </span>
             </div>
           )}
